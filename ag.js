@@ -92,7 +92,12 @@ async function istekGonder(yontem, yol, veri) {
 async function arizaBildir(lab, cihaz, aciklama) {
   const kimlik = "ariza-" + crypto.randomUUID().replaceAll("-", "").slice(0, 12);
   const kayit = { lab, cihaz, aciklama, durum: "acik", zaman: new Date().toISOString() };
-  await istekGonder("PUT", `${AYAR.DUGUM}/${kimlik}`, kayit);
+  try {
+    await istekGonder("PUT", `${AYAR.DUGUM}/${kimlik}`, kayit);
+  } catch (e) {
+    if (!(e instanceof BulutaUlasilamadi)) throw e;
+    kuyrugaEkle("PUT", `${AYAR.DUGUM}/${kimlik}`, kayit);
+  }
   return kimlik;
 }
 
@@ -106,4 +111,39 @@ async function durumGuncelle(kimlik, durum) {
 
 async function arizaSil(kimlik) {
   await istekGonder("DELETE", `${AYAR.DUGUM}/${kimlik}`);
+}
+
+// ------------------------------------------------------- C2: çevrimdışı kuyruk
+function kuyrukOku() {
+  const ham = localStorage.getItem("kuyruk");
+  if (!ham) return [];
+  return JSON.parse(ham);
+}
+
+function kuyrukYaz(liste) {
+  localStorage.setItem("kuyruk", JSON.stringify(liste));
+}
+
+function kuyrugaEkle(yontem, yol, veri) {
+  const liste = kuyrukOku();
+  liste.push({ yontem, yol, veri });
+  kuyrukYaz(liste);
+}
+
+async function kuyruguBosalt() {
+  const liste = kuyrukOku();
+  let gonderilen = 0;
+  while (liste.length > 0) {
+    const is = liste[0];
+    try {
+      await istekGonder(is.yontem, is.yol, is.veri);
+    } catch (e) {
+      console.warn("Kuyruk durdu:", e.message);
+      break;
+    }
+    liste.shift();
+    kuyrukYaz(liste);
+    gonderilen++;
+  }
+  return gonderilen;
 }
